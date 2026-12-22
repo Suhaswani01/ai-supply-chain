@@ -83,7 +83,7 @@ stock_usage     — id, part_id, used_qty, usage_date
 # MySQL database make 
 CREATE DATABASE supply_chain_db;
 
-# application.properties mein DB credentials seting
+# application.properties  DB credentials seting
 cd backend
 mvn spring-boot:run
 ```

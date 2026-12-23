@@ -4,7 +4,7 @@ CREATE TABLE purchase_orders (
     part_id      BIGINT NOT NULL,
     supplier_id  BIGINT NOT NULL,
     quantity     INT NOT NULL,
-    total_amount DOUBLE NOT NULL,
+    total_amount DECIMAL(12, 2) NOT NULL,
     status       ENUM('PENDING', 'APPROVED', 'REJECTED') NOT NULL DEFAULT 'PENDING',
     created_at   DATETIME NOT NULL,
     updated_at   DATETIME,
@@ -13,6 +13,6 @@ CREATE TABLE purchase_orders (
 );
 
 INSERT INTO purchase_orders (po_number, part_id, supplier_id, quantity, total_amount, status, created_at) VALUES
-('PO-5512', 1, 1, 10, 450000, 'PENDING', NOW()),
-('PO-5513', 4, 3, 50, 125000, 'PENDING', NOW()),
-('PO-5514', 2, 2, 20, 80000, 'PENDING', NOW());
+('PO-5512', 1, 1, 10, 450000.00, 'PENDING', NOW()),
+('PO-5513', 4, 3, 50, 600000.00, 'PENDING', NOW()),
+('PO-5514', 2, 2, 20, 1300000.00, 'PENDING', NOW());

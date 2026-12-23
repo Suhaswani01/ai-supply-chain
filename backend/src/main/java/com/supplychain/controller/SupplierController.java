@@ -1,8 +1,11 @@
 package com.supplychain.controller;
 
+import com.supplychain.dto.SupplierRequest;
 import com.supplychain.entity.Supplier;
 import com.supplychain.service.SupplierService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
@@ -12,7 +15,6 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/suppliers")
 @RequiredArgsConstructor
-@CrossOrigin(origins = "http://localhost:3000")
 public class SupplierController {
 
     private final SupplierService supplierService;
@@ -31,15 +33,15 @@ public class SupplierController {
 
     @PostMapping
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<Supplier> addSupplier(@RequestBody Supplier supplier) {
-        return ResponseEntity.ok(supplierService.addSupplier(supplier));
+    public ResponseEntity<Supplier> addSupplier(@Valid @RequestBody SupplierRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(supplierService.addSupplier(request));
     }
 
     @PutMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Supplier> updateSupplier(@PathVariable Long id,
-                                                    @RequestBody Supplier supplier) {
-        return ResponseEntity.ok(supplierService.updateSupplier(id, supplier));
+                                                   @Valid @RequestBody SupplierRequest request) {
+        return ResponseEntity.ok(supplierService.updateSupplier(id, request));
     }
 
     @DeleteMapping("/{id}")

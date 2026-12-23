@@ -7,9 +7,8 @@ CREATE TABLE users (
 
 INSERT INTO users (email, password, role) VALUES
 ('admin@test.com',
- '121166top',
- 'ROLE_ADMIN');
- INSERT INTO users (email, password, role) VALUES
+ '$2a$12$MjYuNqElie2mxltHip8EGeaNaimfJc4zQ7K4LBCVokZ5djgimV8.K',
+ 'ROLE_ADMIN'),
 ('manager@test.com',
  '$2a$12$tQNOR/ZMbSuE5QmJxzLnzuL5FBWmMRKAMkGEbGnGwFJlLzCuHAEWO',
  'ROLE_INVENTORY_MANAGER');

@@ -3,18 +3,25 @@ package com.supplychain.service;
 import com.supplychain.entity.Part;
 import com.supplychain.entity.PurchaseOrder;
 import com.supplychain.entity.Supplier;
+import com.supplychain.exception.AiServiceException;
 import com.supplychain.repository.PartRepository;
 import com.supplychain.repository.PurchaseOrderRepository;
 import com.supplychain.repository.SupplierRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.*;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 
+import java.math.BigDecimal;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.HashMap;
 
 @Service
 @RequiredArgsConstructor
@@ -32,19 +39,25 @@ public class AiService {
     private final PartRepository partRepository;
     private final SupplierRepository supplierRepository;
     private final PurchaseOrderRepository purchaseOrderRepository;
+    private final RestTemplate restTemplate;
 
-    private final RestTemplate restTemplate = new RestTemplate();
-
-    // ── AI Insights ──────────────────────────────────────────────────────────
     public String getInsights() {
         List<Part> parts = partRepository.findAll();
         List<Supplier> suppliers = supplierRepository.findAll();
         List<PurchaseOrder> orders = purchaseOrderRepository.findAll();
 
-        long lowStock    = parts.stream().filter(p -> "LOW_STOCK".equals(p.getStockStatus().name())).count();
-        long outOfStock  = parts.stream().filter(p -> "OUT_OF_STOCK".equals(p.getStockStatus().name())).count();
-        long pendingPOs  = orders.stream().filter(o -> "PENDING".equals(o.getStatus().name())).count();
-        long approvedPOs = orders.stream().filter(o -> "APPROVED".equals(o.getStatus().name())).count();
+        long lowStock = parts.stream()
+                .filter(p -> p.getStockStatus() == Part.StockStatus.LOW_STOCK)
+                .count();
+        long outOfStock = parts.stream()
+                .filter(p -> p.getStockStatus() == Part.StockStatus.OUT_OF_STOCK)
+                .count();
+        long pendingPOs = orders.stream()
+                .filter(o -> o.getStatus() == PurchaseOrder.POStatus.PENDING)
+                .count();
+        long approvedPOs = orders.stream()
+                .filter(o -> o.getStatus() == PurchaseOrder.POStatus.APPROVED)
+                .count();
 
         String prompt = String.format("""
             You are an AI supply chain analyst. Analyze this inventory data and respond ONLY with a valid JSON object. No explanation, no markdown, no text outside JSON.
@@ -68,27 +81,21 @@ public class AiService {
               "lowStock": <number>,
               "outOfStock": <number>,
               "criticalIssues": [
-                {"title": "<issue title>", "description": "<one line description>"},
-                {"title": "<issue title>", "description": "<one line description>"},
                 {"title": "<issue title>", "description": "<one line description>"}
               ],
               "recommendations": [
-                {"title": "<action title>", "description": "<one line description>"},
-                {"title": "<action title>", "description": "<one line description>"},
                 {"title": "<action title>", "description": "<one line description>"}
               ],
               "summary": "<2 line summary of overall inventory health>"
             }
             """,
-            parts.size(), lowStock, outOfStock,
-            suppliers.size(), pendingPOs, approvedPOs,
-            buildPartsDetail(parts)
-        );
+                parts.size(), lowStock, outOfStock,
+                suppliers.size(), pendingPOs, approvedPOs,
+                buildPartsDetail(parts));
 
         return callGroq(prompt);
     }
 
-    // ── Risk Scorer ──────────────────────────────────────────────────────────
     public String getRiskScore() {
         List<Part> parts = partRepository.findAll();
         List<Supplier> suppliers = supplierRepository.findAll();
@@ -116,31 +123,26 @@ public class AiService {
                 {"name": "<supplier name>", "score": <0-10>, "rating": <supplier rating>, "level": "<LOW|MEDIUM|HIGH>", "reason": "<one line reason>"}
               ],
               "riskFactors": [
-                {"rank": 1, "title": "<risk title>", "description": "<one line description>", "severity": "<LOW|MEDIUM|HIGH>"},
-                {"rank": 2, "title": "<risk title>", "description": "<one line description>", "severity": "<LOW|MEDIUM|HIGH>"},
-                {"rank": 3, "title": "<risk title>", "description": "<one line description>", "severity": "<LOW|MEDIUM|HIGH>"}
+                {"rank": 1, "title": "<risk title>", "description": "<one line description>", "severity": "<LOW|MEDIUM|HIGH>"}
               ],
               "recommendations": [
-                {"title": "<action title>", "description": "<one line description>"},
-                {"title": "<action title>", "description": "<one line description>"},
                 {"title": "<action title>", "description": "<one line description>"}
               ]
             }
             """,
-            buildSuppliersDetail(suppliers),
-            buildPartsDetail(parts),
-            orders.stream().filter(o -> "PENDING".equals(o.getStatus().name())).count(),
-            orders.stream().filter(o -> "APPROVED".equals(o.getStatus().name())).count(),
-            orders.stream().filter(o -> "REJECTED".equals(o.getStatus().name())).count()
-        );
+                buildSuppliersDetail(suppliers),
+                buildPartsDetail(parts),
+                orders.stream().filter(o -> o.getStatus() == PurchaseOrder.POStatus.PENDING).count(),
+                orders.stream().filter(o -> o.getStatus() == PurchaseOrder.POStatus.APPROVED).count(),
+                orders.stream().filter(o -> o.getStatus() == PurchaseOrder.POStatus.REJECTED).count());
 
         return callGroq(prompt);
     }
 
-    // ── 7-Day Forecast ───────────────────────────────────────────────────────
     public String getForecast() {
         List<Part> parts = partRepository.findAll();
-        List<PurchaseOrder> orders = purchaseOrderRepository.findAll();
+        List<PurchaseOrder> orders = purchaseOrderRepository.findAllByOrderByCreatedAtDesc();
+        List<PurchaseOrder> recentOrders = orders.stream().limit(10).toList();
 
         String prompt = String.format("""
             You are a supply chain forecasting expert. Analyze current inventory and respond ONLY with a valid JSON object. No explanation, no markdown, no text outside JSON.
@@ -170,87 +172,99 @@ public class AiService {
                 {"day": 7, "label": "Day 7", "riskLevel": "<LOW|MEDIUM|HIGH|CRITICAL>", "note": "<one line>"}
               ],
               "priorityActions": [
-                {"priority": 1, "action": "<action description>", "deadline": "<e.g. Today|Day 1-2|This week>"},
-                {"priority": 2, "action": "<action description>", "deadline": "<e.g. Today|Day 1-2|This week>"},
-                {"priority": 3, "action": "<action description>", "deadline": "<e.g. Today|Day 1-2|This week>"}
+                {"priority": 1, "action": "<action description>", "deadline": "<e.g. Today|Day 1-2|This week>"}
               ]
             }
             """,
-            buildPartsDetail(parts),
-            Math.min(orders.size(), 10),
-            buildOrdersDetail(orders.stream().limit(10).toList())
-        );
+                buildPartsDetail(parts),
+                recentOrders.size(),
+                buildOrdersDetail(recentOrders));
 
         return callGroq(prompt);
     }
 
-    
+    @SuppressWarnings("unchecked")
     private String callGroq(String prompt) {
+        if (apiKey == null || apiKey.isBlank()) {
+            throw new AiServiceException("AI service is not configured. Set the GROQ_API_KEY environment variable.");
+        }
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.setBearerAuth(apiKey.trim());
+
+        Map<String, Object> message = new HashMap<>();
+        message.put("role", "user");
+        message.put("content", prompt);
+
+        Map<String, Object> body = new HashMap<>();
+        body.put("model", model);
+        body.put("messages", List.of(message));
+        body.put("max_tokens", 1500);
+        body.put("temperature", 0.2);
+
+        HttpEntity<Map<String, Object>> request = new HttpEntity<>(body, headers);
+
         try {
-            HttpHeaders headers = new HttpHeaders();
-            headers.setContentType(MediaType.APPLICATION_JSON);
-            headers.setBearerAuth(apiKey);
-
-            Map<String, Object> message = new HashMap<>();
-            message.put("role", "user");
-            message.put("content", prompt);
-
-            Map<String, Object> body = new HashMap<>();
-            body.put("model", model);
-            body.put("messages", List.of(message));
-            body.put("max_tokens", 1500);
-            body.put("temperature", 0.2); // lower = more consistent JSON
-
-            HttpEntity<Map<String, Object>> request = new HttpEntity<>(body, headers);
-
-            ResponseEntity<Map> response = restTemplate.exchange(
-                apiUrl, HttpMethod.POST, request, Map.class
-            );
-
-            if (response.getBody() != null) {
-                List choices = (List) response.getBody().get("choices");
-                if (choices != null && !choices.isEmpty()) {
-                    Map choice = (Map) choices.get(0);
-                    Map messageResp = (Map) choice.get("message");
-                    return (String) messageResp.get("content");
-                }
+            ResponseEntity<Map> response = restTemplate.exchange(apiUrl, HttpMethod.POST, request, Map.class);
+            Map<String, Object> responseBody = response.getBody();
+            if (responseBody == null) {
+                throw new AiServiceException("Empty response from AI provider");
             }
-            return "{\"error\": \"AI analysis unavailable. Please try again.\"}";
 
-        } catch (Exception e) {
-            return "{\"error\": \"" + e.getMessage().replace("\"", "'") + "\"}";
+            List<Map<String, Object>> choices = (List<Map<String, Object>>) responseBody.get("choices");
+            if (choices == null || choices.isEmpty()) {
+                throw new AiServiceException("No analysis choices returned from AI provider");
+            }
+
+            Map<String, Object> firstMessage = (Map<String, Object>) choices.get(0).get("message");
+            if (firstMessage == null || firstMessage.get("content") == null) {
+                throw new AiServiceException("AI provider returned an empty message");
+            }
+
+            return firstMessage.get("content").toString();
+        } catch (RestClientException ex) {
+            throw new AiServiceException("Failed to reach AI provider. Please try again later.", ex);
         }
     }
 
-    // ── Helper Methods ───────────────────────────────────────────────────────
     private String buildPartsDetail(List<Part> parts) {
+        if (parts.isEmpty()) {
+            return "No parts available.\n";
+        }
         StringBuilder sb = new StringBuilder();
         for (Part p : parts) {
-            sb.append(String.format("- %s (Code: %s) | Stock: %d | Status: %s | Price: %.2f\n",
-                p.getName(), p.getPartCode(), p.getQuantity(),
-                p.getStockStatus().name(), p.getUnitPrice()));
+            BigDecimal price = p.getUnitPrice() != null ? p.getUnitPrice() : BigDecimal.ZERO;
+            String status = p.getStockStatus() != null ? p.getStockStatus().name() : "UNKNOWN";
+            sb.append(String.format("- %s (Code: %s) | Stock: %d | Status: %s | Price: %.2f%n",
+                    p.getName(), p.getPartCode(), p.getQuantity(), status, price));
         }
         return sb.toString();
     }
 
     private String buildSuppliersDetail(List<Supplier> suppliers) {
+        if (suppliers.isEmpty()) {
+            return "No suppliers available.\n";
+        }
         StringBuilder sb = new StringBuilder();
         for (Supplier s : suppliers) {
-            sb.append(String.format("- %s | Status: %s | Rating: %.1f\n",
-                s.getName(), s.getStatus().name(),
-                s.getRating() != null ? s.getRating() : 0.0));
+            String status = s.getStatus() != null ? s.getStatus().name() : "UNKNOWN";
+            double rating = s.getRating() != null ? s.getRating() : 0.0;
+            sb.append(String.format("- %s | Status: %s | Rating: %.1f%n", s.getName(), status, rating));
         }
         return sb.toString();
     }
 
     private String buildOrdersDetail(List<PurchaseOrder> orders) {
+        if (orders.isEmpty()) {
+            return "No purchase orders available.\n";
+        }
         StringBuilder sb = new StringBuilder();
         for (PurchaseOrder o : orders) {
-            sb.append(String.format("- PO: %s | Part: %s | Qty: %d | Status: %s\n",
-                o.getPoNumber(),
-                o.getPart() != null ? o.getPart().getName() : "N/A",
-                o.getQuantity(),
-                o.getStatus().name()));
+            String status = o.getStatus() != null ? o.getStatus().name() : "UNKNOWN";
+            String partName = o.getPart() != null ? o.getPart().getName() : "N/A";
+            sb.append(String.format("- PO: %s | Part: %s | Qty: %d | Status: %s%n",
+                    o.getPoNumber(), partName, o.getQuantity(), status));
         }
         return sb.toString();
     }

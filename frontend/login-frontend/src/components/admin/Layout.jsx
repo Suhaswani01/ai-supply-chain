@@ -2,9 +2,9 @@ import Sidebar from "../Sidebar";
 import Navbar from "../Navbar";
 
 const S = {
-  container: { display: "flex", minHeight: "100vh", background: "#ffffff" },
+  container: { display: "flex", minHeight: "100vh", background: "#f8fafc" },
   main: { flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" },
-  content: { flex: 1, overflowY: "auto", padding:18 },
+  content: { flex: 1, overflowY: "auto", padding: 20 },
 };
 
 export default function AdminLayout({ children }) {

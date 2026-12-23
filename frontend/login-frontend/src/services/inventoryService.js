@@ -1,26 +1,19 @@
-import axios from "axios";
-import { getToken } from "./authService";
-
-const BASE_URL = "http://localhost:8080/api/inventory";
-
-const getHeaders = () => ({
-  headers: { Authorization: `Bearer ${getToken()}` }
-});
+import api from "./api";
 
 export const getAllParts = () =>
-  axios.get(BASE_URL, getHeaders()).then(r => r.data);
+  api.get("/api/inventory").then((r) => r.data);
 
 export const getPartById = (id) =>
-  axios.get(`${BASE_URL}/${id}`, getHeaders()).then(r => r.data);
+  api.get(`/api/inventory/${id}`).then((r) => r.data);
 
 export const addPart = (part) =>
-  axios.post(BASE_URL, part, getHeaders()).then(r => r.data);
+  api.post("/api/inventory", part).then((r) => r.data);
 
 export const updatePart = (id, part) =>
-  axios.put(`${BASE_URL}/${id}`, part, getHeaders()).then(r => r.data);
+  api.put(`/api/inventory/${id}`, part).then((r) => r.data);
 
 export const deletePart = (id) =>
-  axios.delete(`${BASE_URL}/${id}`, getHeaders());
+  api.delete(`/api/inventory/${id}`);
 
 export const getLowStockParts = () =>
-  axios.get(`${BASE_URL}/low-stock`, getHeaders()).then(r => r.data);
+  api.get("/api/inventory/low-stock").then((r) => r.data);

@@ -1,50 +1,97 @@
 import { useState, useEffect } from "react";
 import { getAllSuppliers } from "../../services/supplierService";
+import { readApiError } from "../../services/apiError";
 
 const emptyForm = {
-  name: "", partCode: "", category: "",
-  quantity: "", unitPrice: "", stockStatus: "IN_STOCK", supplierId: ""
+  name: "",
+  partCode: "",
+  category: "",
+  quantity: "",
+  unitPrice: "",
+  supplierId: "",
 };
 
 const S = {
-  overlay: { position: "fixed", top: 0, left: 0, right: 0, bottom: 0, background: "#000000aa", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000 },
-  modal: { background: "#1a1f2e", border: "0.5px solid #ffffff20", borderRadius: 12, padding: 24, width: 420 },
-  title: { fontSize: 16, fontWeight: 500, color: "white", marginBottom: 20 },
+  overlay: { position: "fixed", inset: 0, background: "rgba(15,23,42,0.65)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000 },
+  modal: { background: "#ffffff", border: "1px solid #e2e8f0", borderRadius: 12, padding: 24, width: 440, maxWidth: "92vw", boxShadow: "0 20px 50px rgba(0,0,0,0.2)" },
+  title: { fontSize: 17, fontWeight: 600, color: "#0f172a", marginBottom: 18 },
   row2: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 },
-  label: { fontSize: 11, color: "#ffffff60", marginBottom: 4, display: "block" },
-  input: { width: "100%", background: "#0f1117", border: "0.5px solid #ffffff30", borderRadius: 6, padding: "8px 10px", color: "white", fontSize: 12, boxSizing: "border-box", marginBottom: 14 },
+  label: { fontSize: 12, color: "#475569", marginBottom: 4, display: "block", fontWeight: 500 },
+  input: { width: "100%", background: "#f8fafc", border: "1px solid #cbd5e1", borderRadius: 6, padding: "8px 10px", color: "#0f172a", fontSize: 13, boxSizing: "border-box", marginBottom: 14 },
   btns: { display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 8 },
-  btn: (bg) => ({ background: bg, color: "white", border: "none", padding: "7px 16px", borderRadius: 6, fontSize: 12, cursor: "pointer" }),
-  error: { background: "#f8717115", border: "0.5px solid #f87171", color: "#f87171", fontSize: 12, padding: "8px 12px", borderRadius: 6, marginBottom: 14 },
+  btn: (bg, color = "white") => ({ background: bg, color, border: "none", padding: "8px 16px", borderRadius: 6, fontSize: 13, fontWeight: 500, cursor: "pointer" }),
+  error: { background: "#fef2f2", border: "1px solid #fca5a5", color: "#b91c1c", fontSize: 12, padding: "8px 12px", borderRadius: 6, marginBottom: 14 },
+  hint: { fontSize: 11, color: "#64748b", marginTop: -8, marginBottom: 14 },
 };
 
-export default function AddPartModal({ show, onClose, onAdd }) {
+function computeStockLabel(qtyValue) {
+  const qty = Number(qtyValue);
+  if (qtyValue === "" || Number.isNaN(qty)) return "Calculated from quantity";
+  if (qty <= 0) return "Out of Stock";
+  if (qty <= 10) return "Low Stock";
+  return "In Stock";
+}
+
+export default function AddPartModal({ show, onClose, onAdd, editData = null }) {
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [suppliers, setSuppliers] = useState([]);
 
+  const isEdit = Boolean(editData);
+
   useEffect(() => {
-    if (show) {
-      getAllSuppliers()
-        .then(data => setSuppliers(data))
-        .catch(() => setSuppliers([]));
-    }
+    if (!show) return;
+    getAllSuppliers()
+      .then((data) => setSuppliers(data))
+      .catch(() => setSuppliers([]));
   }, [show]);
+
+  useEffect(() => {
+    if (!show) return;
+    setError("");
+    if (editData) {
+      setForm({
+        name: editData.name || "",
+        partCode: editData.partCode || "",
+        category: editData.category || "",
+        quantity: editData.quantity ?? "",
+        unitPrice: editData.unitPrice ?? "",
+        supplierId: editData.supplier?.id ? String(editData.supplier.id) : "",
+      });
+    } else {
+      setForm(emptyForm);
+    }
+  }, [show, editData]);
 
   if (!show) return null;
 
   const handleChange = (e) => {
-    setForm({ ...form, [e.target.name]: e.target.value });
+    setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
   };
 
-  const handleSubmit = async () => {
-    if (!form.name || !form.partCode || !form.quantity) {
-      setError("Name, Part Code aur and qunatity is needd");
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    const name = form.name.trim();
+    const partCode = form.partCode.trim();
+    const category = form.category.trim();
+    const qty = Number(form.quantity);
+    const price = Number(form.unitPrice);
+
+    if (!name || !partCode || !category) {
+      setError("Part name, part code, and category are required.");
+      return;
+    }
+    if (form.quantity === "" || !Number.isInteger(qty) || qty < 0) {
+      setError("Quantity must be a non-negative whole number.");
+      return;
+    }
+    if (form.unitPrice === "" || Number.isNaN(price) || price < 0) {
+      setError("Unit price must be a non-negative number.");
       return;
     }
     if (!form.supplierId) {
-      setError("select supplier first!");
+      setError("Please select a supplier.");
       return;
     }
 
@@ -52,23 +99,17 @@ export default function AddPartModal({ show, onClose, onAdd }) {
       setSaving(true);
       setError("");
       await onAdd({
-        name: form.name,
-        partCode: form.partCode,
-        category: form.category,
-        quantity: parseInt(form.quantity),
-        unitPrice: parseFloat(form.unitPrice) || 0,
-        stockStatus: form.stockStatus,
-        supplier: { id: parseInt(form.supplierId) }
+        name,
+        partCode,
+        category,
+        quantity: qty,
+        unitPrice: Number(price.toFixed(2)),
+        supplier: { id: Number(form.supplierId) },
       });
       setForm(emptyForm);
       onClose();
     } catch (err) {
-      const msg = err.response?.data?.message || err.response?.data || "";
-      if (msg.toString().includes("already exists")) {
-        setError("this parts is already exist!");
-      } else {
-        setError("pard not  added ");
-      }
+      setError(readApiError(err, "Part could not be saved."));
     } finally {
       setSaving(false);
     }
@@ -82,82 +123,64 @@ export default function AddPartModal({ show, onClose, onAdd }) {
 
   return (
     <div style={S.overlay}>
-      <div style={S.modal}>
-        <div style={S.title}>➕ Add New Part</div>
+      <form style={S.modal} onSubmit={handleSubmit} noValidate>
+        <div style={S.title}>{isEdit ? "Edit Part" : "Add New Part"}</div>
 
         {error && <div style={S.error}>{error}</div>}
 
         <div style={S.row2}>
           <div>
             <label style={S.label}>Part Name *</label>
-            <input style={S.input} name="name"
-              value={form.name} onChange={handleChange}
-              placeholder="Engine Filter" />
+            <input style={S.input} name="name" value={form.name} onChange={handleChange} placeholder="Engine Filter" />
           </div>
           <div>
             <label style={S.label}>Part Code *</label>
-            <input style={S.input} name="partCode"
-              value={form.partCode} onChange={handleChange}
-              placeholder="EF-001" />
+            <input style={S.input} name="partCode" value={form.partCode} onChange={handleChange} placeholder="EF-001" />
           </div>
         </div>
 
         <div style={S.row2}>
           <div>
-            <label style={S.label}>Category</label>
-            <input style={S.input} name="category"
-              value={form.category} onChange={handleChange}
-              placeholder="Filters" />
+            <label style={S.label}>Category *</label>
+            <input style={S.input} name="category" value={form.category} onChange={handleChange} placeholder="Filters" />
           </div>
           <div>
             <label style={S.label}>Quantity *</label>
-            <input style={S.input} name="quantity" type="number"
-              value={form.quantity} onChange={handleChange}
-              placeholder="100" />
+            <input style={S.input} name="quantity" type="number" min="0" step="1" value={form.quantity} onChange={handleChange} placeholder="100" />
           </div>
         </div>
 
         <div style={S.row2}>
           <div>
-            <label style={S.label}>Unit Price (₹)</label>
-            <input style={S.input} name="unitPrice" type="number"
-              value={form.unitPrice} onChange={handleChange}
-              placeholder="500" />
+            <label style={S.label}>Unit Price (₹) *</label>
+            <input style={S.input} name="unitPrice" type="number" min="0" step="0.01" value={form.unitPrice} onChange={handleChange} placeholder="500.00" />
           </div>
           <div>
-            <label style={S.label}>Stock Status</label>
-            <select style={S.input} name="stockStatus"
-              value={form.stockStatus} onChange={handleChange}>
-              <option value="IN_STOCK">In Stock</option>
-              <option value="LOW_STOCK">Low Stock</option>
-              <option value="OUT_OF_STOCK">Out of Stock</option>
+            <label style={S.label}>Supplier *</label>
+            <select style={S.input} name="supplierId" value={form.supplierId} onChange={handleChange}>
+              <option value="">Select supplier</option>
+              {suppliers.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} ({s.status})
+                </option>
+              ))}
             </select>
           </div>
         </div>
 
-        <div>
-          <label style={S.label}>Supplier *</label>
-          <select style={S.input} name="supplierId"
-            value={form.supplierId} onChange={handleChange}>
-            <option value="">-- Select supplier --</option>
-            {suppliers.map(s => (
-              <option key={s.id} value={s.id}>
-                {s.name} — {s.status}
-              </option>
-            ))}
-          </select>
+        <div style={S.hint}>
+          Stock status: <strong>{computeStockLabel(form.quantity)}</strong>
         </div>
 
         <div style={S.btns}>
-          <button style={S.btn("#ffffff15")} onClick={handleClose}>
+          <button type="button" style={S.btn("#e2e8f0", "#334155")} onClick={handleClose}>
             Cancel
           </button>
-          <button style={S.btn(saving ? "#1d4ed8" : "#3b82f6")}
-            onClick={handleSubmit} disabled={saving}>
-            {saving ? "Saving..." : "Add Part ✓"}
+          <button type="submit" style={S.btn(saving ? "#1d4ed8" : "#2563eb")} disabled={saving}>
+            {saving ? "Saving..." : isEdit ? "Save Changes" : "Add Part"}
           </button>
         </div>
-      </div>
+      </form>
     </div>
   );
 }

@@ -1,39 +1,43 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { getAllSuppliers, addSupplier, updateSupplier, deleteSupplier } from "../services/supplierService";
+import { readApiError } from "../services/apiError";
 
 export const useSuppliers = () => {
   const [suppliers, setSuppliers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const fetchSuppliers = async () => {
+  const fetchSuppliers = useCallback(async () => {
     try {
       setLoading(true);
+      setError("");
       const data = await getAllSuppliers();
       setSuppliers(data);
     } catch (err) {
-      setError("Suppliers load nahi hue");
+      setError(readApiError(err, "Failed to load suppliers"));
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
-  useEffect(() => { fetchSuppliers(); }, []);
+  useEffect(() => {
+    fetchSuppliers();
+  }, [fetchSuppliers]);
 
   const handleAdd = async (supplier) => {
     await addSupplier(supplier);
-    fetchSuppliers();
+    await fetchSuppliers();
   };
 
   const handleUpdate = async (id, supplier) => {
     await updateSupplier(id, supplier);
-    fetchSuppliers();
+    await fetchSuppliers();
   };
 
   const handleDelete = async (id) => {
     await deleteSupplier(id);
-    fetchSuppliers();
+    await fetchSuppliers();
   };
 
-  return { suppliers, loading, error, handleAdd, handleUpdate, handleDelete };
+  return { suppliers, loading, error, setError, handleAdd, handleUpdate, handleDelete, fetchSuppliers };
 };

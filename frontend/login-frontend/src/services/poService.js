@@ -1,29 +1,16 @@
-import axios from "axios";
-import { getToken } from "./authService";
+import api from "./api";
 
-const api = axios.create({ baseURL: "http://localhost:8080" });
-api.interceptors.request.use((cfg) => {
-  const t = getToken();
-  if (t) cfg.headers.Authorization = `Bearer ${t}`;
-  return cfg;
-});
+export const getAllPOs = () =>
+  api.get("/api/purchase-orders").then((r) => r.data);
 
-export const getAllPOs = async () => {
-  const res = await api.get("/api/purchase-orders");
-  return res.data;
-};
+export const createPO = (data) =>
+  api.post("/api/purchase-orders", data).then((r) => r.data);
 
-export const createPO = async (data) => {
-  const res = await api.post("/api/purchase-orders", data);
-  return res.data;
-};
+export const approvePO = (id) =>
+  api.put(`/api/purchase-orders/${id}/approve`).then((r) => r.data);
 
-export const approvePO = async (id) => {
-  const res = await api.put(`/api/purchase-orders/${id}/approve`);
-  return res.data;
-};
+export const rejectPO = (id) =>
+  api.put(`/api/purchase-orders/${id}/reject`).then((r) => r.data);
 
-export const rejectPO = async (id) => {
-  const res = await api.put(`/api/purchase-orders/${id}/reject`);
-  return res.data;
-};
+export const deletePO = (id) =>
+  api.delete(`/api/purchase-orders/${id}`);

@@ -1,45 +1,26 @@
 import { useState, useEffect, useCallback } from "react";
-import axios from "axios";
-import { getToken } from "../../services/authService";
 import ManagerLayout from "../../components/manager/ManagerLayout";
 import AddPOModal from "../../components/admin/AddPOModal";
-
-const api = axios.create({ baseURL: "http://localhost:8080" });
-api.interceptors.request.use((cfg) => {
-  const t = getToken();
-  if (t) cfg.headers.Authorization = `Bearer ${t}`;
-  return cfg;
-});
+import Toast from "../../components/Toast";
+import { getAllPOs, createPO } from "../../services/poService";
+import { readApiError } from "../../services/apiError";
+import { formatCurrencyINR, formatDateIN } from "../../utils/formatters";
 
 const statusMeta = (s) => ({
-  PENDING:  { bg: "rgba(251,191,36,0.12)", color: "#fbbf24", label: "Pending"  },
-  APPROVED: { bg: "rgba(34,197,94,0.12)",  color: "#4ade80", label: "Approved" },
-  REJECTED: { bg: "rgba(239,68,68,0.12)",  color: "#f87171", label: "Rejected" },
-}[s] || { bg: "#1e2433", color: "#94a3b8", label: s });
-
-function Toast({ msg, type }) {
-  if (!msg) return null;
-  return (
-    <div style={{
-      position: "fixed", bottom: 24, right: 24, zIndex: 9999,
-      background: type === "success" ? "#166534" : "#7f1d1d",
-      border: `1px solid ${type === "success" ? "#4ade80" : "#f87171"}`,
-      color: type === "success" ? "#4ade80" : "#f87171",
-      padding: "12px 20px", borderRadius: 8, fontSize: 13,
-      boxShadow: "0 4px 20px rgba(0,0,0,0.5)",
-    }}>{msg}</div>
-  );
-}
+  PENDING: { bg: "#ffedd5", color: "#c2410c", label: "Pending" },
+  APPROVED: { bg: "#dcfce7", color: "#15803d", label: "Approved" },
+  REJECTED: { bg: "#fee2e2", color: "#b91c1c", label: "Rejected" },
+}[s] || { bg: "#e2e8f0", color: "#475569", label: s });
 
 const TABS = ["ALL", "PENDING", "APPROVED", "REJECTED"];
 
 export default function ManagerPOPage() {
-  const [pos,     setPos]     = useState([]);
+  const [pos, setPos] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [toast,   setToast]   = useState({ msg: "", type: "success" });
+  const [toast, setToast] = useState({ msg: "", type: "success" });
   const [showAdd, setShowAdd] = useState(false);
-  const [tab,     setTab]     = useState("ALL");
-  const [search,  setSearch]  = useState("");
+  const [tab, setTab] = useState("ALL");
+  const [search, setSearch] = useState("");
 
   const showToast = (msg, type = "success") => {
     setToast({ msg, type });
@@ -49,101 +30,83 @@ export default function ManagerPOPage() {
   const fetchAll = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await api.get("/api/purchase-orders");
-      setPos(res.data);
-    } catch {
-      showToast("Failed to load data", "error");
+      const data = await getAllPOs();
+      setPos(data);
+    } catch (err) {
+      showToast(readApiError(err, "Failed to load purchase orders."), "error");
     } finally {
       setLoading(false);
     }
   }, []);
 
-  useEffect(() => { fetchAll(); }, [fetchAll]);
+  useEffect(() => {
+    fetchAll();
+  }, [fetchAll]);
 
+  const query = search.trim().toLowerCase();
   const filtered = pos.filter((po) => {
-    const matchTab    = tab === "ALL" || po.status === tab;
-    const matchSearch = po.poNumber?.toLowerCase().includes(search.toLowerCase()) ||
-                        po.part?.name?.toLowerCase().includes(search.toLowerCase());
+    const matchTab = tab === "ALL" || po.status === tab;
+    const matchSearch =
+      (po.poNumber || "").toLowerCase().includes(query) ||
+      (po.part?.name || "").toLowerCase().includes(query);
     return matchTab && matchSearch;
   });
 
   const handleCreated = async (poData) => {
-    try {
-      await api.post("/api/purchase-orders", poData);
-      setShowAdd(false);
-      fetchAll();
-      showToast("Purchase Order raised — waiting for Admin approval");
-    } catch (err) {
-      showToast("PO create failed — " + (err.response?.data?.message || "error"), "error");
-    }
+    await createPO(poData);
+    await fetchAll();
+    showToast("Purchase order created and awaiting admin approval.");
   };
 
   const counts = {
-    ALL:      pos.length,
-    PENDING:  pos.filter((p) => p.status === "PENDING").length,
+    ALL: pos.length,
+    PENDING: pos.filter((p) => p.status === "PENDING").length,
     APPROVED: pos.filter((p) => p.status === "APPROVED").length,
     REJECTED: pos.filter((p) => p.status === "REJECTED").length,
   };
 
   const S = {
-    th: {
-      padding: "11px 16px", fontSize: 11, fontWeight: 600, color: "#4b5563",
-      textTransform: "uppercase", letterSpacing: 1, textAlign: "left",
-      background: "#0f1117", borderBottom: "1px solid #1e2433",
-    },
-    td: {
-      padding: "12px 16px", fontSize: 13, color: "#e2e8f0",
-      borderBottom: "1px solid #1a1f2e",
-    },
+    th: { padding: "11px 14px", fontSize: 11, fontWeight: 600, color: "#475569", textTransform: "uppercase", letterSpacing: 0.6, textAlign: "left", background: "#f8fafc", borderBottom: "1px solid #e2e8f0" },
+    td: { padding: "11px 14px", fontSize: 13, color: "#0f172a", borderBottom: "1px solid #f1f5f9" },
   };
 
   return (
     <ManagerLayout>
       <Toast {...toast} />
 
-      {/* Header */}
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 18, gap: 12, flexWrap: "wrap" }}>
         <div>
-          <div style={{ fontSize: 18, fontWeight: 700, color: "#111827" }}>Purchase Orders</div>
-          <div style={{ fontSize: 12, color: "#6b7280", marginTop: 3 }}>
-            Raise orders · Admin will approve or reject
+          <div style={{ fontSize: 22, fontWeight: 700, color: "#0f172a" }}>Purchase Orders</div>
+          <div style={{ fontSize: 13, color: "#64748b", marginTop: 2 }}>
+            Create purchase orders for admin review and approval
           </div>
         </div>
         <button
           onClick={() => setShowAdd(true)}
-          style={{
-            padding: "8px 20px", borderRadius: 6, fontSize: 13, fontWeight: 600,
-            background: "rgba(96,165,250,0.15)", border: "1px solid rgba(96,165,250,0.3)",
-            color: "#60a5fa", cursor: "pointer",
-          }}
-        >+ Raise PO</button>
+          style={{ padding: "8px 18px", borderRadius: 6, fontSize: 13, fontWeight: 600, background: "#2563eb", border: "none", color: "#ffffff", cursor: "pointer" }}
+        >
+          + Raise PO
+        </button>
       </div>
 
-      {/* Info box */}
-      <div style={{
-        padding: "10px 16px", background: "rgba(96,165,250,0.08)",
-        border: "1px solid rgba(96,165,250,0.2)", borderRadius: 8,
-        fontSize: 12, color: "#60a5fa", marginBottom: 16,
-      }}>
-        ℹ Your role: Create purchase orders · Admin approves or rejects them
-      </div>
-
-      {/* Tabs + Search */}
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
-        <div style={{ display: "flex", gap: 4 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16, gap: 12, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
           {TABS.map((t) => (
             <button
               key={t}
               onClick={() => setTab(t)}
               style={{
-                padding: "6px 16px", borderRadius: 6, fontSize: 12, fontWeight: 600,
-                cursor: "pointer", border: "none", outline: "none",
-                background: tab === t ? "rgba(96,165,250,0.15)" : "transparent",
-                color: tab === t ? "#60a5fa" : "#6b7280",
-                borderBottom: tab === t ? "2px solid #60a5fa" : "2px solid transparent",
+                padding: "6px 14px",
+                borderRadius: 6,
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: "pointer",
+                background: tab === t ? "#2563eb" : "#f1f5f9",
+                color: tab === t ? "#ffffff" : "#334155",
+                border: tab === t ? "1px solid #2563eb" : "1px solid #cbd5e1",
               }}
             >
-              {t} <span style={{ opacity: 0.7, fontSize: 11 }}>({counts[t]})</span>
+              {t} ({counts[t]})
             </button>
           ))}
         </div>
@@ -151,59 +114,43 @@ export default function ManagerPOPage() {
           placeholder="Search by PO# or part..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          style={{
-            background: "#13161f", border: "1px solid #1e2433", borderRadius: 6,
-            padding: "7px 12px", color: "#e2e8f0", fontSize: 13, outline: "none", width: 220,
-          }}
+          style={{ background: "#ffffff", border: "1px solid #cbd5e1", borderRadius: 6, padding: "7px 12px", color: "#0f172a", fontSize: 13, width: 230 }}
         />
       </div>
 
-      {/* Table */}
-      <div style={{ background: "#13161f", border: "1px solid #1e2433", borderRadius: 10, overflow: "hidden" }}>
+      <div style={{ background: "#ffffff", border: "1px solid #e2e8f0", borderRadius: 12, overflowX: "auto" }}>
         <table style={{ width: "100%", borderCollapse: "collapse" }}>
           <thead>
             <tr>
-              <th style={S.th}>PO Number</th>
-              <th style={S.th}>Part</th>
-              <th style={S.th}>Supplier</th>
-              <th style={S.th}>Qty</th>
-              <th style={S.th}>Amount</th>
-              <th style={S.th}>Status</th>
-              <th style={S.th}>Date</th>
+              {["PO Number", "Part", "Supplier", "Qty", "Amount", "Status", "Date"].map((h) => (
+                <th key={h} style={S.th}>{h}</th>
+              ))}
             </tr>
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={7} style={{ ...S.td, textAlign: "center", color: "#4b5563", padding: 32 }}>Loading...</td></tr>
+              <tr><td colSpan={7} style={{ ...S.td, textAlign: "center", color: "#64748b", padding: 32 }}>Loading...</td></tr>
             ) : filtered.length === 0 ? (
-              <tr><td colSpan={7} style={{ ...S.td, textAlign: "center", color: "#4b5563", padding: 40 }}>
-                {tab === "PENDING" ? "No pending POs — raise a new one!" : "No orders found"}
-              </td></tr>
+              <tr><td colSpan={7} style={{ ...S.td, textAlign: "center", color: "#64748b", padding: 36 }}>No purchase orders found.</td></tr>
             ) : (
               filtered.map((po) => {
-                const st   = statusMeta(po.status);
-                const date = po.createdAt
-                  ? new Date(po.createdAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })
-                  : "—";
+                const st = statusMeta(po.status);
                 return (
-                  <tr key={po.id}
-                    onMouseEnter={(e) => e.currentTarget.style.background = "rgba(255,255,255,0.02)"}
-                    onMouseLeave={(e) => e.currentTarget.style.background = "transparent"}
-                  >
-                    <td style={{ ...S.td, fontFamily: "monospace", color: "#60a5fa" }}>{po.poNumber}</td>
+                  <tr key={po.id}>
+                    <td style={{ ...S.td, fontFamily: "monospace", color: "#2563eb", fontWeight: 600 }}>{po.poNumber}</td>
                     <td style={S.td}>
-                      <div style={{ fontWeight: 600 }}>{po.part?.name || "—"}</div>
-                      <div style={{ fontSize: 11, color: "#4b5563" }}>{po.part?.partCode}</div>
+                      <div style={{ fontWeight: 500 }}>{po.part?.name || "—"}</div>
+                      <div style={{ fontSize: 11, color: "#64748b" }}>{po.part?.partCode || ""}</div>
                     </td>
-                    <td style={{ ...S.td, color: "#94a3b8" }}>{po.supplier?.name || "—"}</td>
+                    <td style={S.td}>{po.supplier?.name || "—"}</td>
                     <td style={S.td}>{po.quantity}</td>
-                    <td style={{ ...S.td, color: "#a3e635", fontWeight: 600 }}>₹{po.totalAmount?.toLocaleString()}</td>
+                    <td style={{ ...S.td, color: "#15803d", fontWeight: 600 }}>{formatCurrencyINR(po.totalAmount)}</td>
                     <td style={S.td}>
-                      <span style={{ fontSize: 11, fontWeight: 700, padding: "3px 10px", borderRadius: 10, background: st.bg, color: st.color }}>
+                      <span style={{ fontSize: 11, fontWeight: 600, padding: "3px 10px", borderRadius: 6, background: st.bg, color: st.color }}>
                         {st.label}
                       </span>
                     </td>
-                    <td style={{ ...S.td, color: "#6b7280", fontSize: 12 }}>{date}</td>
+                    <td style={{ ...S.td, color: "#64748b", fontSize: 12 }}>{formatDateIN(po.createdAt)}</td>
                   </tr>
                 );
               })
@@ -212,13 +159,7 @@ export default function ManagerPOPage() {
         </table>
       </div>
 
-      {showAdd && (
-        <AddPOModal
-          show={showAdd}
-          onClose={() => setShowAdd(false)}
-          onAdd={handleCreated}
-        />
-      )}
+      <AddPOModal show={showAdd} onClose={() => setShowAdd(false)} onAdd={handleCreated} />
     </ManagerLayout>
   );
 }

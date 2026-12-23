@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { loginUser, saveTokens } from "../services/authService";
+import { readApiError } from "../services/apiError";
 
 export const useAuth = () => {
   const navigate = useNavigate();
@@ -19,7 +20,7 @@ export const useAuth = () => {
       else navigate("/viewer/dashboard");
 
     } catch (err) {
-      setError("something  is wrong ");
+      setError(readApiError(err, "Invalid email or password"));
     } finally {
       setLoading(false);
     }
